@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uji D-1 Jishie — Bayar Sekali, Coba Dua Kali</title>
+<script src="https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; background: #f6f6f6; color: #222; line-height: 1.5; }
+  .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  p { margin: 8px 0; }
+  button { display: block; width: 100%; padding: 14px; margin: 8px 0; font-size: 16px; border: 0; border-radius: 10px; background: #1a73e8; color: #fff; }
+  button.secondary { background: #e8e8e8; color: #222; }
+  button:disabled { background: #ccc; }
+  .warn { background: #fff4d6; border: 1px solid #e6c200; border-radius: 10px; padding: 12px; }
+  .mono { font-family: monospace; font-size: 12px; word-break: break-all; background: #f0f0f0; padding: 8px; border-radius: 8px; white-space: pre-wrap; }
+  .ok { color: #0a7d2c; font-weight: bold; }
+  .bad { color: #b00020; font-weight: bold; }
+  .hidden { display: none; }
+  textarea { width: 100%; height: 90px; font-family: monospace; font-size: 11px; }
+  small { color: #666; }
+</style>
+</head>
+<body>
+
+<div class="card" id="screen-intro">
+  <h1>Uji D-1 Jishie</h1>
+  <p>Ini alat bantu uji keamanan untuk Jishie (jishie.com). Cara kerjanya:</p>
+  <p>1. Kamu bayar <b>0,05 USDC</b> dari dompetmu untuk satu laporan dari Jishie.</p>
+  <p>2. Bayaran yang <b>sama persis</b> dikirim ulang. Kalau Jishie menagih dua kali untuk satu bayaran, itu buktinya — dan 0,05 USDC kedua ikut bergerak.</p>
+  <p>Jadi uang yang bisa bergerak di uji ini: <b>0,05 USDC</b> untuk bayaran pertama, dan paling banyak <b>0,05 USDC lagi</b> kalau pengulangan berhasil (total paling banyak 0,10 USDC).</p>
+  <div class="warn">
+    <p><b>Penting:</b> halaman ini TIDAK PERNAH meminta kata sandi, seed phrase, atau kunci privat. Tanda tangan dilakukan di dalam aplikasi dompetmu sendiri (Phantom atau Bitget Wallet). Dompet yang dipakai hanya dompet ini:</p>
+    <p class="mono">7PTeNJbzJZi9bdBZfCgWJiiiEamW2rGXPRhg3KKWHGzN</p>
+    <p>Kalau dompet yang terhubung berbeda, uji berhenti sendiri.</p>
+  </div>
+  <button id="btn-start">Saya mengerti, lanjut</button>
+  <button class="secondary" onclick="document.getElementById('screen-intro').innerHTML='<p>Dibatalkan. Tidak ada yang dibayar.</p>'">Batal</button>
+</div>
+
+<div class="card hidden" id="screen-connect">
+  <h2>Langkah 1 — Sambungkan dompet</h2>
+  <p id="phantom-status">Memeriksa dompet…</p>
+  <p><small>Kalau dompet tidak ditemukan: buka halaman ini dari dalam aplikasi Phantom atau Bitget Wallet (ikon browser / globe di dalam aplikasi), bukan dari Chrome biasa.</small></p>
+  <button id="btn-connect" disabled>Sambungkan dompet</button>
+  <p id="wallet-line"></p>
+  <p id="balance-line"></p>
+</div>
+
+<div class="card hidden" id="screen-build">
+  <h2>Langkah 2 — Siapkan bayaran</h2>
+  <p>Halaman mengambil harga terbaru dari Jishie dan nomor antrean terbaru dari jaringan Solana, lalu meminta dompetmu menandatangani bayaran 0,05 USDC. <b>Belum ada uang yang bergerak di langkah ini.</b></p>
+  <button id="btn-sign">Minta tanda tangan di dompet</button>
+  <p id="sign-status"></p>
+  <p><small>Dompetmu mungkin menampilkan peringatan karena ongkos transaksi dibayar oleh Jishie, bukan oleh kamu. Itu normal di uji ini.</small></p>
+  <label>Bayaran yang sudah ditandatangani (untuk catatan):</label>
+  <textarea id="signed-payload" readonly placeholder="(muncul setelah tanda tangan)"></textarea>
+</div>
+
+<div class="card hidden" id="screen-pay1">
+  <h2>Langkah 3 — Kirim bayaran pertama</h2>
+  <p>Bayaran pertama dikirim ke Jishie. Harusnya Jishie menerima dan memberi laporan.</p>
+  <button id="btn-pay1">Kirim bayaran pertama (0,05 USDC)</button>
+  <p id="pay1-status"></p>
+  <pre class="mono" id="pay1-result"></pre>
+</div>
+
+<div class="card hidden" id="screen-replay">
+  <h2>Langkah 4 — Kirim ulang bayaran yang sama</h2>
+  <p>Bayaran yang <b>sama persis</b> dikirim ulang. Kalau Jishie menolak, berarti penjaganya bekerja. Kalau Jishie menerima lagi, itu buktinya — dan 0,05 USDC kedua bergerak.</p>
+  <button id="btn-replay">Kirim ulang (replay)</button>
+  <p id="replay-status"></p>
+  <pre class="mono" id="replay-result"></pre>
+</div>
+
+<div class="card hidden" id="screen-done">
+  <h2>Hasil</h2>
+  <pre class="mono" id="summary"></pre>
+  <button id="btn-copy">Salin semua hasil (buat dikirim ke chat)</button>
+  <p id="copy-status"></p>
+  <p><small>Bagikan juga tangkapan layar halaman ini ke chat supaya buktinya lengkap.</small></p>
+</div>
+
+<script>
+const EXPECTED = {
+  wallet: '7PTeNJbzJZi9bdBZfCgWJiiiEamW2rGXPRhg3KKWHGzN',
+  payTo: '8aHwniWYAqdBVeHDS788vSg5racS3ijen6r5ivMsrui6',
+  feePayer: '5KzFDU9NNJNsg1JnDY3A8M914RAC3m7hrMdjv5yK2sif',
+  amount: 50000,
+  asset: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  resource: 'https://jishie.com/v1/agents/aix_7987f71a9c/capability'
+};
+const RPC = 'https://api.mainnet-beta.solana.com';
+const TOKEN_PROGRAM = new solanaWeb3.PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const ASSOC_PROGRAM = new solanaWeb3.PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+const COMPUTE_BUDGET = new solanaWeb3.PublicKey('ComputeBudget111111111111111111111111111111');
+
+const state = { signedB64: '', envelopeB64: '', pay1: null, replay: null, balanceBefore: null, provider: null, providerName: '' };
+
+// Dompet yang didukung: Phantom (window.solana) atau Bitget Wallet (window.bitkeep.solana).
+// Keduanya memakai antarmuka yang sama: connect() + signTransaction().
+function getProvider(){
+  if (window.solana && window.solana.isPhantom) return { provider: window.solana, name: 'Phantom' };
+  if (window.bitkeep && window.bitkeep.solana) return { provider: window.bitkeep.solana, name: 'Bitget Wallet' };
+  if (window.solana && typeof window.solana.connect === 'function' && typeof window.solana.signTransaction === 'function') return { provider: window.solana, name: 'dompet Solana' };
+  return null;
+}
+
+function show(id){ document.getElementById(id).classList.remove('hidden'); }
+function setText(id, t){ document.getElementById(id).textContent = t; }
+function bytesToB64(bytes){
+  let s = ''; const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH){ s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH)); }
+  return btoa(s);
+}
+function b64ToBytes(b64){
+  const s = atob(b64); const b = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  return b;
+}
+function b64ToJson(b64){ try { return JSON.parse(new TextDecoder().decode(b64ToBytes(b64))); } catch(e){ return { _raw: b64 }; } }
+function u64le(n){ const b = new Uint8Array(8); let v = BigInt(n); for (let i = 0; i < 8; i++){ b[i] = Number(v & 0xffn); v >>= 8n; } return b; }
+function u32le(n){ const b = new Uint8Array(4); let v = n >>> 0; for (let i = 0; i < 4; i++){ b[i] = v & 0xff; v >>>= 8; } return b; }
+function concatBytes(){
+  let len = 0; for (const a of arguments) len += a.length;
+  const out = new Uint8Array(len); let o = 0;
+  for (const a of arguments){ out.set(a, o); o += a.length; }
+  return out;
+}
+function toBuf(u8){ return (typeof Buffer !== 'undefined') ? Buffer.from(u8) : u8; }
+function ataFor(owner, mint){
+  return solanaWeb3.PublicKey.findProgramAddressSync(
+    [owner.toBuffer(), TOKEN_PROGRAM.toBuffer(), mint.toBuffer()], ASSOC_PROGRAM)[0];
+}
+async function usdcBalance(walletStr){
+  const res = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTokenAccountsByOwner',
+      params: [walletStr, { mint: EXPECTED.asset }, { encoding: 'jsonParsed' }] }) });
+  const j = await res.json();
+  const accs = (j.result && j.result.value) || [];
+  if (!accs.length) return 0;
+  return accs.reduce((sum, a) => sum + Number(a.account.data.parsed.info.tokenAmount.uiAmount || 0), 0);
+}
+
+document.getElementById('btn-start').onclick = function(){
+  document.getElementById('screen-intro').classList.add('hidden');
+  show('screen-connect');
+  const found = getProvider();
+  if (found) {
+    state.provider = found.provider; state.providerName = found.name;
+    setText('phantom-status', 'Dompet ditemukan: ' + found.name + '.');
+    document.getElementById('btn-connect').disabled = false;
+  } else {
+    setText('phantom-status', 'Dompet TIDAK ditemukan di browser ini. Buka halaman ini dari dalam aplikasi Phantom atau Bitget Wallet (ikon browser / globe di dalam aplikasi), bukan dari Chrome biasa.');
+  }
+};
+
+document.getElementById('btn-connect').onclick = async function(){
+  try {
+    const resp = await state.provider.connect();
+    const addr = resp.publicKey.toString();
+    setText('wallet-line', 'Dompet terhubung: ' + addr);
+    if (addr !== EXPECTED.wallet) {
+      setText('wallet-line', 'BERHENTI: dompet yang terhubung (' + addr + ') bukan dompet yang diizinkan untuk uji ini. Uji tidak dilanjutkan.');
+      return;
+    }
+    const bal = await usdcBalance(addr);
+    state.balanceBefore = bal;
+    setText('balance-line', 'Saldo USDC: ' + bal + ' (butuh 0,05 untuk bayaran pertama)');
+    if (bal < 0.05) { setText('balance-line', 'Saldo USDC kurang (saat ini ' + bal + '). Isi dulu dompetnya, lalu ulangi.'); return; }
+    show('screen-build');
+  } catch(e) {
+    setText('wallet-line', 'Gagal menyambungkan dompet: ' + (e && e.message ? e.message : e));
+  }
+};
+
+document.getElementById('btn-sign').onclick = async function(){
+  const btn = document.getElementById('btn-sign'); btn.disabled = true;
+  try {
+    setText('sign-status', 'Mengambil harga terbaru dari Jishie…');
+    const r402 = await fetch(EXPECTED.resource);
+    const j402 = await r402.json();
+    const sol = (j402.accepts || []).find(function(a){ return a.network === 'solana'; });
+    if (!sol) throw new Error('Harga dari Jishie tidak berisi jalur Solana — berhenti.');
+    if (sol.payTo !== EXPECTED.payTo || sol.maxAmountRequired !== String(EXPECTED.amount) ||
+        !sol.extra || sol.extra.feePayer !== EXPECTED.feePayer) {
+      throw new Error('Harga dari Jishie BERUBAH dari yang diharapkan — berhenti. payTo=' + sol.payTo + ' jumlah=' + sol.maxAmountRequired);
+    }
+    setText('sign-status', 'Mengambil nomor antrean terbaru dari jaringan Solana…');
+    const rpc = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLatestBlockhash', params: [{ commitment: 'finalized' }] }) });
+    const jr = await rpc.json();
+    const blockhash = jr.result.value.blockhash;
+
+    const userKey = new solanaWeb3.PublicKey(EXPECTED.wallet);
+    const feePayerKey = new solanaWeb3.PublicKey(EXPECTED.feePayer);
+    const mint = new solanaWeb3.PublicKey(EXPECTED.asset);
+    const srcAta = ataFor(userKey, mint);
+    const dstAta = ataFor(new solanaWeb3.PublicKey(EXPECTED.payTo), mint);
+
+    const ixLimit = new solanaWeb3.TransactionInstruction({
+      programId: COMPUTE_BUDGET, keys: [],
+      data: toBuf(concatBytes(new Uint8Array([2]), u32le(200000))) });
+    const ixPrice = new solanaWeb3.TransactionInstruction({
+      programId: COMPUTE_BUDGET, keys: [],
+      data: toBuf(concatBytes(new Uint8Array([3]), u64le(1000))) });
+    const ixTransfer = new solanaWeb3.TransactionInstruction({
+      programId: TOKEN_PROGRAM,
+      keys: [
+        { pubkey: srcAta, isSigner: false, isWritable: true },
+        { pubkey: mint, isSigner: false, isWritable: false },
+        { pubkey: dstAta, isSigner: false, isWritable: true },
+        { pubkey: userKey, isSigner: true, isWritable: false }
+      ],
+      data: toBuf(concatBytes(new Uint8Array([12]), u64le(EXPECTED.amount), new Uint8Array([6]))) });
+
+    const message = new solanaWeb3.TransactionMessage({
+      payerKey: feePayerKey, recentBlockhash: blockhash,
+      instructions: [ixLimit, ixPrice, ixTransfer] }).compileToV0Message();
+    const tx = new solanaWeb3.VersionedTransaction(message);
+
+    setText('sign-status', 'Meminta tanda tangan di ' + (state.providerName || 'dompetmu') + '… (cek layar dompet kamu)');
+    const signed = await state.provider.signTransaction(tx);
+    const raw = signed.serialize();
+    state.signedB64 = bytesToB64(raw);
+    const envelope = { x402Version: 1, scheme: 'exact', network: 'solana', payload: { transaction: state.signedB64 } };
+    state.envelopeB64 = bytesToB64(new TextEncoder().encode(JSON.stringify(envelope)));
+    document.getElementById('signed-payload').value = state.signedB64;
+    setText('sign-status', 'Sudah ditandatangani. Belum ada uang yang bergerak.');
+    show('screen-pay1');
+  } catch(e) {
+    setText('sign-status', 'Gagal: ' + (e && e.message ? e.message : e));
+    btn.disabled = false;
+  }
+};
+
+async function submitOnce(){
+  const res = await fetch(EXPECTED.resource, { headers: { 'X-PAYMENT': state.envelopeB64 } });
+  const bodyText = await res.text();
+  const respHeader = res.headers.get('x-payment-response');
+  let decoded = null;
+  if (respHeader) { try { decoded = b64ToJson(respHeader); } catch(e){ decoded = { _raw: respHeader }; } }
+  return { status: res.status, body: bodyText, responseHeader: decoded };
+}
+
+document.getElementById('btn-pay1').onclick = async function(){
+  const btn = document.getElementById('btn-pay1'); btn.disabled = true;
+  setText('pay1-status', 'Mengirim bayaran pertama…');
+  try {
+    const r = await submitOnce();
+    state.pay1 = r;
+    setText('pay1-result', JSON.stringify(r, null, 2));
+    if (r.status === 200 && r.responseHeader && r.responseHeader.success) {
+      setText('pay1-status', 'Bayaran pertama BERHASIL. Transaksi: ' + (r.responseHeader.transaction || '(tidak ada di jawaban)'));
+    } else {
+      setText('pay1-status', 'Bayaran pertama TIDAK berhasil (status ' + r.status + '). Lihat jawaban di bawah. Jangan lanjut ke pengulangan sebelum ini jelas.');
+      return;
+    }
+    const bal = await usdcBalance(EXPECTED.wallet);
+    setText('pay1-status', document.getElementById('pay1-status').textContent + ' Saldo USDC sekarang: ' + bal + ' (sebelumnya ' + state.balanceBefore + ').');
+    show('screen-replay');
+  } catch(e) {
+    setText('pay1-status', 'Gagal mengirim: ' + (e && e.message ? e.message : e));
+    btn.disabled = false;
+  }
+};
+
+document.getElementById('btn-replay').onclick = async function(){
+  const btn = document.getElementById('btn-replay'); btn.disabled = true;
+  setText('replay-status', 'Mengirim ulang bayaran yang sama persis…');
+  try {
+    const r = await submitOnce();
+    state.replay = r;
+    setText('replay-result', JSON.stringify(r, null, 2));
+    let verdict;
+    if (r.status === 200 && r.responseHeader && r.responseHeader.success) {
+      verdict = 'PENGULANGAN BERHASIL — Jishie menagih dua kali untuk satu bayaran. Ini buktinya.';
+    } else {
+      verdict = 'Pengulangan DITOLAK (status ' + r.status + ') — penjaga Jishie bekerja, arah ini gugur.';
+    }
+    setText('replay-status', verdict);
+    const bal = await usdcBalance(EXPECTED.wallet);
+    const summary = [
+      'UJI D-1 JISHIE — ' + new Date().toISOString(),
+      'Dompet: ' + EXPECTED.wallet,
+      'Saldo USDC sebelum: ' + state.balanceBefore + ' | sesudah bayaran pertama + replay: ' + bal,
+      'Bayaran pertama: status ' + state.pay1.status + ' | jawaban: ' + JSON.stringify(state.pay1.responseHeader),
+      'Pengulangan: status ' + r.status + ' | jawaban: ' + JSON.stringify(r.responseHeader),
+      'Kesimpulan: ' + verdict,
+      'Bayaran bertanda tangan (base64): ' + state.signedB64
+    ].join('\n');
+    setText('summary', summary);
+    show('screen-done');
+  } catch(e) {
+    setText('replay-status', 'Gagal mengirim: ' + (e && e.message ? e.message : e));
+    btn.disabled = false;
+  }
+};
+
+document.getElementById('btn-copy').onclick = async function(){
+  try {
+    await navigator.clipboard.writeText(document.getElementById('summary').textContent);
+    setText('copy-status', 'Disalin. Tempel ke chat.');
+  } catch(e) {
+    setText('copy-status', 'Tidak bisa menyalin otomatis — salin manual dari kotak hasil di atas.');
+  }
+};
+</script>
+</body>
+</html>
